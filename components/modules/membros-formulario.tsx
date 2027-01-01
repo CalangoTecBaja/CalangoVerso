@@ -10,7 +10,7 @@ import { createMemberAccount, inviteMember } from '@/app/actions';
 import { SENHA_PADRAO_INICIAL, validarDadosContaCriada } from '@/lib/conta-criada';
 import { ageLabel } from '@/lib/birthdays';
 import { fmtDate } from '@/lib/format';
-import { EMERGENCY_FORM_FIELDS, HEALTH_FORM_FIELDS, INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS, NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES, SITUATION_LABELS, TEAM_FORM_FIELDS, buildAdminPartialPatch, buildInstitutionalMemberPatch, buildTeamMemberPatch, canAccessCategory, isAdminPartialRecord, canGrantRole, categoryPatchFields, changedFormFields, cpfInputMask, dataRequestPatch, diffAssignment, displayName, emergencySaveAction, formatPhoneBR, friendlyMemberSaveError, inferIdentityModel, isDataRequestOpen, maskCpf, normalizeCpf, normalizePhoneBR, phoneInputMask, shouldSaveCategory, grantableRoles, validateMemberFormField, validateRoleGovernance, type MemberDataRequestDetail, type MemberFormField, type MemberFormValues } from '@/lib/members';
+import { EMERGENCY_FORM_FIELDS, HEALTH_FORM_FIELDS, INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS, NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES, SITUATION_LABELS, TEAM_FORM_FIELDS, buildAdminPartialPatch, buildEntryMemberPatch, buildInstitutionalMemberPatch, buildTeamMemberPatch, canAccessCategory, isAdminPartialRecord, canGrantRole, categoryPatchFields, changedFormFields, cpfInputMask, dataRequestPatch, diffAssignment, displayName, emergencySaveAction, formatPhoneBR, friendlyMemberSaveError, inferIdentityModel, isDataRequestOpen, maskCpf, normalizeCpf, normalizePhoneBR, phoneInputMask, shouldSaveCategory, grantableRoles, validateMemberFormField, validateRoleGovernance, type MemberDataRequestDetail, type MemberFormField, type MemberFormValues } from '@/lib/members';
 import { canHierarquia as can, gestaoNucleoPendency, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, hasAccumulatedRoles, isSystemAdmin, memberRoleSummary, isSubsystemGerente, needsGestaoNucleo, nucleoLeaderIdsOf, nucleosOfMember, primarySubsystemIdOf, singleRoleOf, validateGestaoNucleoSelection } from '@/lib/hierarquia';
 import { canRequestRoleChange, hasDirectRoleAuthority, isActiveSystemAdmin, roleChangeRequestStatusLabel, roleChangeSummary } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
@@ -393,9 +393,12 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
     && canRequestRoleChange(currentUser, member));
   const canTeamStep = canManage || gerenteDoSubsistema || actorIsAdmin
     || canRequestCargo;
-  // Situação e ingresso não fazem parte da solicitação: só comando ou
-  // administrador mexem neles nesta etapa.
+  // Situação não faz parte da solicitação: só comando ou
+  // administrador mexem nela nesta etapa. Ingresso é fato da
+  // história da pessoa: o dono ajusta o próprio, sem depender da
+  // Capitania; ingresso de terceiro segue com comando ou selo.
   const canEditTeamPatch = canManage || actorIsAdmin;
+  const canEditEntry = canEditTeamPatch || isSelf;
   // Ficha alheia parcial (0075): selo ativo salva como estiver, sem
   // travar nos obrigatorios. Leitura sensivel nao muda.
   const partialAdmin = isAdminPartialRecord({
@@ -983,9 +986,14 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
     const modeCargo = roleChangeMode();
     if (modeCargo === 'solicitacao'
       && changedFormFields(persistedRef.current, values,
-        ['entry_date', 'entry_season_id', 'situation']).length > 0
+        ['situation']).length > 0
       && !canEditTeamPatch) {
-      return 'Situação e ingresso não fazem parte da solicitação de cargo. Desfaça essa parte ou peça ao comando ou a um administrador.';
+      return 'Situação não faz parte da solicitação de cargo. Desfaça essa parte ou peça ao comando ou a um administrador.';
+    }
+    if (changedFormFields(persistedRef.current, values,
+        ['entry_date', 'entry_season_id']).length > 0
+      && !canEditEntry) {
+      return 'Ingresso de outra pessoa só o comando ou um administrador ajusta.';
     }
     return validateRoleGovernance({
       actorId: currentUser?.id ?? null,
@@ -1037,15 +1045,27 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
         !== (persistedRef.current.primary_subsystem_id || null)
       || (values.primary_nucleo_id || null)
         !== (persistedRef.current.primary_nucleo_id || null);
-    const teamPatchChanged = changed.some((field) =>
-      ['entry_date', 'entry_season_id', 'situation'].includes(field));
+    const entryChanged = changed.some((field) =>
+      ['entry_date', 'entry_season_id'].includes(field));
+    const situationChanged = changed.includes('situation');
+    const teamPatchChanged = entryChanged || situationChanged;
+    // Patch só com o que quem edita pode gravar: ingresso do dono ou
+    // do comando, situação só do comando ou do selo. Situação nunca
+    // viaja junto do ingresso de quem não pode mexer nela.
+    const teamPatch = (): Record<string, unknown> => ({
+      ...(entryChanged && canEditEntry
+        ? buildEntryMemberPatch(values) : {}),
+      ...(situationChanged && canEditTeamPatch
+        ? { status: values.situation } : {}),
+    });
     if (roleChangeMode() === 'solicitacao') {
       // Sem autoridade direta: nada de cargo é aplicado agora. A
-      // solicitação aguarda um administrador autorizar; situação e
-      // ingresso, quando quem edita pode, gravam direto e separados.
-      if (teamPatchChanged && canEditTeamPatch) {
+      // solicitação aguarda um administrador autorizar; ingresso do
+      // dono e situação de quem pode gravam direto e separados.
+      if (teamPatchChanged
+        && Object.keys(teamPatch()).length > 0) {
         const patchOk = await updateRecord('members', id,
-          buildTeamMemberPatch(values) as Partial<Member>);
+          teamPatch() as Partial<Member>);
         if (!patchOk) return done(label, false);
         markPersisted(['entry_date', 'entry_season_id', 'situation']);
       }
@@ -1075,8 +1095,9 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
     // Cast mínimo igual ao institucional: entry_date/entry_season_id
     // anuláveis no banco, string opcional em types.ts.
     const writeTeamPatch = async () => !teamPatchChanged
+      || Object.keys(teamPatch()).length === 0
       || updateRecord('members', id,
-        buildTeamMemberPatch(values) as Partial<Member>);
+        teamPatch() as Partial<Member>);
     // Ordem pela transição: arquivar primeiro só quando os cargos
     // serão zerados (ativo sem cargo é recusado); nos demais casos
     // cargos primeiro, para uma falha da RPC não deixar a situação
@@ -2185,7 +2206,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               <div>
                 <Field label="Data de ingresso">
                   <input type="date" className={inputCls} value={values.entry_date}
-                    disabled={!canEditTeamPatch}
+                    disabled={!canEditEntry}
                     onChange={(e) => {
                       set('entry_date', e.target.value);
                       const suggested = suggestedSeasonId(
@@ -2198,6 +2219,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               <div>
                 <span className={labelCls}>Ano de ingresso</span>
                 <SeasonSelect
+                  disabled={!canEditEntry}
                   value={values.entry_season_id}
                   onChange={(v) => set('entry_season_id', v)}
                   emptyLabel="Não informada"

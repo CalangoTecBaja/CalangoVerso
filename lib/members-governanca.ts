@@ -759,12 +759,20 @@ export function buildInstitutionalMemberPatch(
  *  data ou temporada de ingresso grava null explícito. Separado do
  *  patch da etapa Você para situação nunca gravar antes da validação
  *  de governança de cargos. */
-export function buildTeamMemberPatch(
+export function buildEntryMemberPatch(
   values: MemberFormValues,
 ): Record<string, unknown> {
   return {
     entry_date: values.entry_date || null,
     entry_season_id: values.entry_season_id || null,
+  };
+}
+
+export function buildTeamMemberPatch(
+  values: MemberFormValues,
+): Record<string, unknown> {
+  return {
+    ...buildEntryMemberPatch(values),
     status: values.situation,
   };
 }

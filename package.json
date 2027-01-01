@@ -124,7 +124,8 @@
     "test:conta-oculta": "node scripts/test-conta-oculta.mjs",
     "test:pg-conta-oculta": "node scripts/conta-oculta-pg.mjs",
     "test:formularios": "node scripts/test-formularios.mjs",
-    "test:pg-formularios": "node scripts/formularios-pg.mjs"
+    "test:pg-formularios": "node scripts/formularios-pg.mjs",
+    "test:pg-ficha-ingresso": "node scripts/ficha-ingresso-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

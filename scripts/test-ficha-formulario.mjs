@@ -41,7 +41,7 @@ await loadTs('lib/csv.ts', 'csv.mjs');
 const members = await loadTs('lib/members.ts', 'members.mjs');
 const {
   MEMBER_FORM_STEPS, PERSONAL_FORM_FIELDS, computeCompleteness,
-  buildInstitutionalMemberPatch, buildTeamMemberPatch, changedFormFields,
+  buildEntryMemberPatch, buildInstitutionalMemberPatch, buildTeamMemberPatch, changedFormFields,
   shouldSaveCategory, categoryPatchFields, emergencySaveAction,
   validateMemberFormField, friendlyMemberSaveError, splitLoginEmail,
 } = members;
@@ -130,6 +130,12 @@ check('limpar institucional grava null e competências []', () => {
     course: null, skills: [],
   });
   assert.ok(!Object.values(patch).includes(undefined));
+});
+check('ingresso do dono grava sem situação junto', () => {
+  assert.deepEqual(buildEntryMemberPatch(form({
+    entry_date: '2025-03-10', entry_season_id: 'season-2025',
+    situation: 'arquivado',
+  })), { entry_date: '2025-03-10', entry_season_id: 'season-2025' });
 });
 check('limpar ingresso grava null na etapa Equipe', () => {
   assert.deepEqual(buildTeamMemberPatch(form({ situation: 'ativo' })), {

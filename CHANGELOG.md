@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Ingresso ajustável na própria ficha)
+
+- Defeito relatado por Marcelo: dado da ficha que a Capitania
+  modifica e o dono não conseguia ajustar. Na etapa Equipe, data de
+  ingresso vinha travada para o dono e ano de ingresso aparecia
+  editável, mas o servidor recusava. Ingresso é fato da história da
+  pessoa: o dono agora ajusta data e ano do próprio ingresso, na
+  tela e no servidor, sem a situação viajar junto.
+- Regra mantida: cargo e subsistema mudam por solicitação com
+  justificativa, núcleo e função Piloto e selo têm caminho próprio,
+  situação é do comando ou do selo, e ingresso de terceiro continua
+  só com comando, selo ou Recursos Humanos em ficha alheia.
+  Migration 0086 aditiva, pendente de Marcelo rodar antes do deploy.
+
 ## 2026-12-31 (Formulários carrega sem erro de coluna)
 
 - Defeito ao vivo relatado por Marcelo: a tela de Formulários e

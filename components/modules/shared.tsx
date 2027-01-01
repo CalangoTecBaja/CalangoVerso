@@ -874,11 +874,12 @@ export function SimpleCrud({
  *  nome nasce padrão e período se ajusta na Administração, nunca
  *  neste campo. Sem permissão, declara o caminho em vez de botão
  *  morto. */
-export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…', required }: {
+export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…', required, disabled }: {
   value: string;
   onChange: (seasonId: string) => void;
   emptyLabel?: string;
   required?: boolean;
+  disabled?: boolean;
 }) {
   const { data, currentUser, saveSeason, toast } = useHub();
   const [creating, setCreating] = useState(false);
@@ -916,7 +917,8 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…', req
         emptyLabel={emptyLabel}
         ariaLabel="Ano da temporada"
         required={required}
-        extraOption={canCreate ? {
+        disabled={disabled}
+        extraOption={!disabled && canCreate ? {
           value: '__outro_ano__',
           label: 'Outro ano…',
           onSelect: () => setCreating(true),
