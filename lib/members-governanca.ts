@@ -578,6 +578,28 @@ export const MISSING_0037_MESSAGE =
 export const MISSING_0029_MESSAGE =
   'Alteração indisponível: falta aplicar a migration 0029_cargos_ultimo_gestor.sql no Supabase. Nada foi gravado.';
 
+/** Linha sensível vinda da RPC auditada: login_email sai do objeto
+ *  guardado e volta separado, só para quem pediu dados_pessoais.
+ *  Sem linha em member_personal_data, a RPC devolve só
+ *  { member_id, login_email }, sem id: isso é ausência de registro,
+ *  não registro existente. Devolver esse objeto como linha fazia a
+ *  ficha tentar update com id undefined e o banco recusar com
+ *  formato inválido, travando quem nasceu sem dados pessoais
+ *  (conta criada por administrador) ao completar a ficha. */
+export function splitLoginEmail(row: unknown): {
+  row: Record<string, unknown> | null; loginEmail?: string;
+} {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    return { row: null };
+  }
+  const { login_email: loginEmail, ...rest } =
+    row as Record<string, unknown>;
+  return {
+    row: typeof rest.id === 'string' && rest.id ? rest : null,
+    loginEmail: typeof loginEmail === 'string' ? loginEmail : undefined,
+  };
+}
+
 /** Erro cru do banco nunca vai para a tela neste fluxo: RLS vira recusa
  *  compreensível em português, sem expor nome de tabela nem política.
  *  Mensagem que já vem em português das nossas RPCs passa; inglês cru

@@ -43,7 +43,7 @@ const {
   MEMBER_FORM_STEPS, PERSONAL_FORM_FIELDS, computeCompleteness,
   buildInstitutionalMemberPatch, buildTeamMemberPatch, changedFormFields,
   shouldSaveCategory, categoryPatchFields, emergencySaveAction,
-  validateMemberFormField, friendlyMemberSaveError,
+  validateMemberFormField, friendlyMemberSaveError, splitLoginEmail,
 } = members;
 
 let passed = 0;
@@ -220,6 +220,28 @@ check('erro do banco vira português, sem inglês cru nem tabela', () => {
   assert.equal(
     friendlyMemberSaveError('Você não pode adicionar cargos a si mesmo.'),
     'Você não pode adicionar cargos a si mesmo.');
+});
+
+// --- Linha pessoal ainda inexistente (conta nova completando a ficha) ---------
+check('sem linha pessoal, RPC devolve só login e não vira registro', () => {
+  // get_member_sensitive sem linha em member_personal_data devolve
+  // { member_id, login_email }, sem id. Tratar isso como registro
+  // existente fazia a ficha gravar update com id undefined e o banco
+  // recusava com formato inválido: quem nasceu sem dados pessoais
+  // nunca conseguia completar a ficha.
+  const semLinha = splitLoginEmail({
+    member_id: 'm-1', login_email: 'pessoa@exemplo.com',
+  });
+  assert.equal(semLinha.row, null);
+  assert.equal(semLinha.loginEmail, 'pessoa@exemplo.com');
+  const comLinha = splitLoginEmail({
+    id: 'pd-1', member_id: 'm-1', cpf: '00000000191',
+    login_email: 'pessoa@exemplo.com',
+  });
+  assert.equal(comLinha.row.id, 'pd-1');
+  assert.equal(comLinha.row.cpf, '00000000191');
+  assert.ok(!('login_email' in comLinha.row));
+  assert.equal(splitLoginEmail(null).row, null);
 });
 
 // --- Contrato na UI (leitura da fonte) ------------------------------------------

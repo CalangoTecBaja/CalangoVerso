@@ -3,7 +3,9 @@
 // do HubData e registros de histórico. Nenhuma função aplica estado:
 // quem chama (provider) confere geração e dono antes de aplicar.
 
-import { computeCompleteness } from './members';
+import { computeCompleteness, splitLoginEmail } from './members';
+
+export { splitLoginEmail };
 import { birthdayFromBirthDate } from './birthdays';
 import { fetchPagedRows, stableOrderColumns, type CollectionLoadInfo } from './collection-load';
 import { HIERARCHY_MIGRATION_NOTICE, isSystemAdmin, normalizeNucleoMemberRow, normalizeNucleoRow, nucleoLeaderIdsOf, singleNucleoLinks, type SubsystemLike } from './hierarquia';
@@ -41,22 +43,6 @@ export async function rpcGetMemberSensitive(
     p_member: memberId, p_category: category, p_purpose: purpose,
   });
   return { data: retry.data, error: retry.error };
-}
-
-/** Linha sensível vinda da RPC: login_email sai do objeto guardado e
- *  volta separado, só para quem pediu a categoria dados_pessoais. */
-export function splitLoginEmail(row: unknown): {
-  row: Record<string, unknown> | null; loginEmail?: string;
-} {
-  if (!row || typeof row !== 'object' || Array.isArray(row)) {
-    return { row: null };
-  }
-  const { login_email: loginEmail, ...rest } =
-    row as Record<string, unknown>;
-  return {
-    row: rest,
-    loginEmail: typeof loginEmail === 'string' ? loginEmail : undefined,
-  };
 }
 
 /** Leitura paginada de uma tabela ou view (OR3): páginas por range

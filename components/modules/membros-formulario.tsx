@@ -764,12 +764,16 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
   // quando a pessoa editou a categoria, uma busca daquela categoria
   // para achar o id (sem isso, gravar viraria duplicidade). Categoria
   // não editada nunca é buscada nem gravada.
-  const findCategoryRecord = async <T extends { member_id: string }>(
+  const findCategoryRecord = async <T extends { member_id: string; id?: string }>(
     category: 'dados_pessoais' | 'saude' | 'emergencia',
     id: string,
     rows: T[],
   ): Promise<T[] | null> => {
-    const found = rows.filter((x) => x.member_id === id);
+    // Só linha com id é registro existente: objeto sem id (resposta
+    // sintética da RPC sem linha pessoal) é ausência, e gravar vira
+    // insert, nunca update com id undefined.
+    const withId = (list: T[]) => list.filter((x) => x.id);
+    const found = withId(rows.filter((x) => x.member_id === id));
     if (found.length || member === null) return found;
     // Categoria já carregada na abertura do modal: reusa, sem nova
     // consulta auditada só para achar o id.
@@ -779,7 +783,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
         : category === 'saude'
           ? (sensitiveData.health ? [sensitiveData.health] : [])
           : sensitiveData.emergency;
-      if (local) return local as unknown as T[];
+      if (local) return withId(local as unknown as T[]);
     }
     const loaded = await loadMemberSensitive(id, [category], {
       purpose: 'Edição de ficha (Equipe/perfil do membro)',
@@ -793,7 +797,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
     // Categoria ausente é sem permissão de leitura: não grava por cima
     // do que não foi possível conferir.
     if (!rowsLoaded) return null;
-    return rowsLoaded as unknown as T[];
+    return withId(rowsLoaded as unknown as T[]);
   };
 
   const savePersonal = async (
