@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Formulários e pesquisas, ondas 1 a 3)
+
+- Hub novo no Dia a dia, depois de Documentos e assinaturas: Para
+  responder, Meus formulários e Modelos (17 hubs, 42 abas). Editor em
+  cartões com seções, pré-visualização, público nominal congelado na
+  abertura com a cerca de escopo, prazo com fechamento automático e
+  rascunho privado salvo sozinho.
+- Resposta identificada ou anônima: a anônima grava sem vínculo com a
+  pessoa no banco, marca de já respondeu separada e resumo só a partir
+  de 5 respostas. Resumo com barras, escala, número e texto, respostas
+  individuais, tabela com exportação registrada, faltantes com
+  lembrete uma vez por dia e quatro modelos de partida em rascunho.
+- Permissões próprias `forms.create`, `forms.manage_all` e
+  `forms.export` (69 no total); selo técnico não lê resposta.
+  CalangoGPT fora por desenho, busca global só pelo título de
+  formulário aberto para a pessoa e formulário vencendo na faixa
+  Precisa de você. Migration 0085 aditiva, pendente de Marcelo rodar
+  antes do deploy.
+
 ## 2026-12-31 (Ficha de quem nasceu sem dados pessoais salva)
 - Defeito relatado por Marcelo: usuário que entrou com a senha padrão preencheu os dados faltantes da ficha e recebeu erro de campo em formato inválido. Causa: sem linha em member_personal_data, a RPC de leitura sensível devolve só member_id e login_email, sem id, e o cliente tratava esse objeto como registro existente, tentando update com id undefined, que o banco recusava. Quem nasceu sem dados pessoais, como conta criada por administrador, nunca conseguia completar a ficha.
 - Correção na raiz: splitLoginEmail, agora em lib/members-governanca.ts e reexportado pela carga, só devolve linha quando há id; sem id é ausência de registro e a ficha grava insert. Defesa no formulário: findCategoryRecord só conta linha com id como existente, nas três categorias. Carga inicial, recarga preguiçosa, leitura por alvo e exportação passam pela mesma função. Sem migration, sem push nem deploy nesta entrega.

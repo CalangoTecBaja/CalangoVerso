@@ -94,7 +94,7 @@ check('baseline anexa a 0083 e esquema declarado acompanha', () => {
   assert.ok(baseline.includes(
     '-- 0083_acessos_equipe.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0084'/);
+    /SCHEMA_MIGRATION = '0085'/);
 });
 
 const sistema = read('components/modules/sistema.tsx');

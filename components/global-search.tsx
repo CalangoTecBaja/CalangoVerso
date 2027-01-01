@@ -30,6 +30,8 @@ import {
 import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import { visibleMembers } from '@/lib/conta-oculta';
+import { FORMULARIOS_DEMO_KEY, type FormulariosState } from '@/lib/formularios';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { subsystemColor } from '@/lib/schedule';
 import { SubsystemIcon } from './subsystem-icon';
@@ -53,11 +55,11 @@ interface SearchHit {
 const CATEGORY_ORDER = [
   'Assistente', 'Módulos', 'Projetos', 'Atividades', 'Protótipos', 'Subsistemas',
   'Peças (estoque)', 'Documentos', 'Membros', 'Ideias (RIC)',
-  'Competições', 'Eventos',
+  'Formulários', 'Competições', 'Eventos',
 ] as const;
 
 export function GlobalSearch() {
-  const { data, currentUser, gestaoNucleos, nucleoMembers } = useHub();
+  const { data, currentUser, gestaoNucleos, nucleoMembers, mode } = useHub();
   const { prefs: assistentePrefs, prefsLoaded: assistenteLoaded } =
     useMascotePrefs(currentUser?.id);
   const router = useRouter();
@@ -67,6 +69,47 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Formulários (0085): busca só pelo título de formulário aberto
+  // para a pessoa. Leitura por demanda ao abrir o painel, fora do
+  // store global; resposta nunca entra na busca.
+  const [formTitles, setFormTitles] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!open || !currentUser?.id) return;
+    let alive = true;
+    const userId = currentUser.id;
+    if (mode === 'demo') {
+      try {
+        const raw = window.localStorage.getItem(FORMULARIOS_DEMO_KEY);
+        const state = raw ? JSON.parse(raw) as FormulariosState : null;
+        const mine = new Set((state?.audience ?? [])
+          .filter((row) => row.member_id === userId)
+          .map((row) => row.form_id));
+        if (alive) {
+          setFormTitles((state?.forms ?? [])
+            .filter((form) => form.status === 'aberto' && mine.has(form.id))
+            .map((form) => ({ id: form.id, title: form.title })));
+        }
+      } catch { if (alive) setFormTitles([]); }
+      return () => { alive = false; };
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    void (async () => {
+      const audience = await supabase.from('form_audience')
+        .select('form_id').eq('member_id', userId).limit(200);
+      if (!alive || audience.error || !audience.data?.length) return;
+      const ids = [...new Set(audience.data.map(
+        (row) => String((row as Record<string, unknown>).form_id)))];
+      const forms = await supabase.from('form_surveys')
+        .select('id,title').in('id', ids).eq('status', 'aberto').limit(200);
+      if (!alive || forms.error) return;
+      setFormTitles((forms.data ?? []).map((row) => {
+        const record = row as Record<string, unknown>;
+        return { id: String(record.id), title: String(record.title) };
+      }));
+    })();
+    return () => { alive = false; };
+  }, [open, mode, currentUser?.id]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -275,6 +318,13 @@ export function GlobalSearch() {
             idea.title, idea.subsystem_id);
         }
       }
+      if (has('dashboard.view')) {
+        for (const form of formTitles) {
+          push('Formulários', form.id, form.title,
+            '/formularios-e-pesquisas?aba=para-responder',
+            'Formulário aberto para você');
+        }
+      }
       if (has('competitions.view')) {
         for (const c of data.competitions) {
           push('Competições', c.id, c.name,
@@ -307,7 +357,7 @@ export function GlobalSearch() {
           .slice(0, category === 'Módulos' && !q ? 12 : 5),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs, inCali]);
+  }, [open, query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs, inCali, formTitles]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
 

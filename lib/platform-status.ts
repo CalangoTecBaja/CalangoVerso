@@ -3,7 +3,7 @@ import { HUBS, type Hub } from './nav';
 // Última migration VERSIONADA no repositório, não medição do banco.
 // A aplicação em cada ambiente precisa ser conferida por responsável
 // autorizado. A suíte test:status compara com a pasta migrations.
-export const SCHEMA_MIGRATION = '0084';
+export const SCHEMA_MIGRATION = '0085';
 
 export interface HubStatusSummary {
   hub: Hub;
@@ -13,7 +13,7 @@ export interface HubStatusSummary {
   planejado: number;
 }
 
-/** Resumo por hub com contagem real, no lugar da lista das 39 abas. */
+/** Resumo por hub com contagem real, no lugar da lista das 42 abas. */
 export function hubStatusSummary(hubs: Hub[] = HUBS): HubStatusSummary[] {
   return hubs.map((hub) => ({
     hub,

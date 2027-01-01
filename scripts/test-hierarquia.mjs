@@ -42,10 +42,10 @@ check('sete cargos da hierarquia, sem administrador/piloto/conselheiro', () => {
 });
 
 check('contagens da matriz H1 por cargo', () => {
-  assert.equal(ROLE_PERMISSIONS.capitania.length, 64);
-  assert.equal(ROLE_PERMISSIONS['vice-capitania'].length, 59);
-  assert.equal(ROLE_PERMISSIONS.gerente.length, 48);
-  assert.equal(ROLE_PERMISSIONS.lider_subsistema.length, 38);
+  assert.equal(ROLE_PERMISSIONS.capitania.length, 67);
+  assert.equal(ROLE_PERMISSIONS['vice-capitania'].length, 62);
+  assert.equal(ROLE_PERMISSIONS.gerente.length, 49);
+  assert.equal(ROLE_PERMISSIONS.lider_subsistema.length, 39);
   assert.equal(ROLE_PERMISSIONS.membro.length, 22);
   assert.equal(ROLE_PERMISSIONS.orientador.length, 26);
   assert.equal(ROLE_PERMISSIONS.trainee.length, 12);
@@ -231,7 +231,7 @@ check('baseline anexa 0033/0034 e versão do esquema no código', () => {
   assert.match(baseline, /0033_hierarquia_matriz_transicao\.sql/);
   assert.match(baseline, /0034_hierarquia_governanca\.sql/);
   assert.match(baseline, /create table if not exists public\.system_admins/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0084';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0085';/);
 });
 
 console.log(`\n${passed} verificações da hierarquia H1+H2 verdes.`);

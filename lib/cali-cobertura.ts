@@ -147,6 +147,21 @@ export const CALI_TAB_COVERAGE: Record<string, CaliTabCoverage> = {
     sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
     nota: 'Modelo e versão de documento fora do assistente: texto e campos são revisados por pessoa antes de ativar e abrir coleta.',
   },
+  'formularios-pesquisas/para-responder': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Formulários e pesquisas fora por desenho: nenhuma ferramenta lê pergunta, resposta ou pendência de formulário, e nenhuma dica nasce da pendência. Responder segue na aba, pela própria pessoa.',
+  },
+  'formularios-pesquisas/meus-formularios': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Resumo, respostas e faltantes são de quem conduz o formulário, na aba. O assistente não lê resposta identificada nem anônima, não exporta e não lembra faltantes.',
+  },
+  'formularios-pesquisas/modelos': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Modelo de formulário fora do assistente: perguntas são revisadas por pessoa antes de ativar e abrir.',
+  },
   'prototipos/prototipos': {
     leitura: ['prototipos', 'temporadas', 'competicoes'],
     escrita: 'fora',

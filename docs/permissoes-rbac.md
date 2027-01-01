@@ -54,14 +54,18 @@ solicitação, o núcleo fica guardado e só é gravado na aprovação).
 Remover ou desmarcar o último núcleo de quem precisa dele
 é recusado; sair de Gestão ou virar cargo isento libera.
 
-São 66 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
+São 69 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
 na 0012, +9 do CalangoGPT (`ai.*`) na 0013, `members.approve` na
-0033 e as três de assinaturas (`signatures.create`,
-`signatures.manage_all`, `signatures.export`) na 0073. Criar modelo e
-coleta é de Capitania, Vice-capitania, Gerente e Líder; acompanhar
-todas e exportar estados, só do comando. O selo técnico não recebe
-nenhuma das três, e assinar a própria participação não é permissão
-de cargo. `npm run audit:permissions` confere a matriz e **falha** se ela
+0033, as três de assinaturas (`signatures.create`,
+`signatures.manage_all`, `signatures.export`) na 0073 e as três de
+formulários (`forms.create`, `forms.manage_all`, `forms.export`) na
+0085. Criar modelo, coleta e formulário é de Capitania,
+Vice-capitania, Gerente e Líder, gerente e líder só no próprio
+escopo; acompanhar todas e exportar, só do comando, com o criador
+continuando a ler e exportar o que criou. O selo técnico não recebe
+nenhuma das seis e não lê conteúdo por selo. Assinar a própria
+participação e responder formulário do próprio público não são
+permissão de cargo. `npm run audit:permissions` confere a matriz e **falha** se ela
 divergir do inventário versionado `supabase/baseline/PERMISSOES.md`
 ou quebrar regra estrutural (permissão fora do tipo, duplicada,
 morta ou sem cargo fora do selo). Mudança aprovada na matriz
@@ -72,20 +76,20 @@ enxugar para ~30 permissões está documentada mas **não aplicada**.
 Resumo por cargo (detalhe exato em `lib/permissions.ts` e em
 `supabase/baseline/PERMISSOES.md`):
 
-- **Capitania** (64): tudo, exceto `admin.access`/`settings.manage`
+- **Capitania** (67): tudo, exceto `admin.access`/`settings.manage`
   (selo). Guardiã designada dos dados sensíveis; só ela concede
   Capitania, Vice-capitania e Orientador, exporta dado sensível, edita
   saúde/emergência de terceiros e aprova memória institucional.
-- **Vice-capitania** (59): Capitania no dia a dia, menos exportar
+- **Vice-capitania** (62): Capitania no dia a dia, menos exportar
   sensível, editar saúde/emergência de terceiros e gerenciar
   modelo/limites do CalangoGPT (só leitura de uso). Concede até
   Gerente.
-- **Gerente** (48): autoridade só do subsistema principal (cerca na H3, regra do principal na 0081).
+- **Gerente** (49): autoridade só do subsistema principal (cerca na H3, regra do principal na 0081).
   Sem `members.approve`/`members.manage` e sem financeiro global
   (`finance.view`/`finance.manage`); mantém `purchases.approve` do
   fluxo e documentos/contato do time dele. Concede Líder só de quem tem o mesmo
   subsistema principal que ele.
-- **Líder** (38): move tarefa e estoque, pede compra, sem aprovar
+- **Líder** (39): move tarefa e estoque, pede compra, sem aprovar
   compra/dinheiro/cargo e sem financeiro.
 - **Membro** (22): visualização base + tarefas, movimentar estoque,
   pedir compra, conhecimento.

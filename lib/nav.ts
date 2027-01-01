@@ -6,9 +6,10 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 // Fonte única da navegação (R1 — reorganização visível, 2026-12-23).
 //
 // Antes (Onda A + CalangoGPT): 15 hubs / 33 abas, na ordem do spec original.
-// Agora: 16 hubs / 39 abas, ordenados por frequência de uso, em 3 grupos:
+// Agora: 17 hubs / 42 abas, ordenados por frequência de uso, em 3 grupos:
 //   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC),
-//              Regulamento, Documentos e assinaturas (0073)
+//              Regulamento, Documentos e assinaturas (0073),
+//              Formulários e pesquisas (0085)
 //   Carro:     Protótipos, Subsistemas, Engenharia, Oficina e estoque
 //   Gestão:    Financeiro, Patrocínios, Equipe, NAAB, Competições,
 //              Administração. NAAB (0055) é hub próprio na barra
@@ -149,6 +150,24 @@ export const HUBS: Hub[] = [
       { slug: 'meus-documentos', label: 'Meus documentos', icon: 'FileText', status: 'completo', permission: 'dashboard.view', description: 'Assinados, recusas e dispensas seus, com PDF e verificação por código.' },
       { slug: 'coletas', label: 'Coletas', icon: 'ClipboardList', status: 'completo', permission: ['signatures.create', 'signatures.manage_all'], description: 'Progresso, faltantes, lembrete, prazo e encerramento das coletas que você conduz.' },
       { slug: 'modelos', label: 'Modelos', icon: 'FileCog', status: 'completo', permission: 'signatures.create', description: 'Modelos reutilizáveis com campos e versões congeladas por coleta.' },
+    ],
+  },
+  {
+    // Formulários e pesquisas (0085): hub próprio no Dia a dia,
+    // depois de Documentos e assinaturas. Todo membro ativo abre
+    // Para responder (dashboard.view, trainee e orientador
+    // incluídos, porque qualquer pessoa pode estar no público).
+    // Meus formulários e Modelos são de quem cria (forms.create:
+    // comando, gerente e líder no escopo) ou acompanha todos
+    // (forms.manage_all: comando). O selo técnico não recebe
+    // nenhuma permissão de formulário e não lê resposta por selo.
+    slug: 'formularios-pesquisas', href: '/formularios-e-pesquisas',
+    label: 'Formulários e pesquisas', shortLabel: 'Formulários',
+    icon: 'ListChecks', group: 'Dia a dia', defaultTab: 'para-responder',
+    tabs: [
+      { slug: 'para-responder', label: 'Para responder', icon: 'ListChecks', status: 'completo', permission: 'dashboard.view', description: 'Formulários abertos para você, por prazo, com rascunho salvo.', headerRule: 'Pesquisa anônima grava a resposta sem vínculo com você. Em grupo pequeno, horário e ordem ainda podem sugerir quem respondeu.' },
+      { slug: 'meus-formularios', label: 'Meus formulários', icon: 'ClipboardList', status: 'completo', permission: ['forms.create', 'forms.manage_all'], description: 'Criar, abrir, acompanhar respostas e faltantes, exportar.' },
+      { slug: 'modelos', label: 'Modelos', icon: 'FileCog', status: 'completo', permission: 'forms.create', description: 'Modelos reutilizáveis de formulário, em rascunho até ativar.' },
     ],
   },
   {

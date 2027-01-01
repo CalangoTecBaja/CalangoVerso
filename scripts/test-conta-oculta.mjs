@@ -125,7 +125,7 @@ check('acessos da equipe marca a conta oculta', () => {
 check('baseline anexa a 0084 e esquema declarado acompanha', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('-- 0084_conta_oculta.sql (anexada a baseline)'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0084'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0085'/);
   assert.match(read('lib/store-tabelas.ts'), /is_hidden/);
 });
 

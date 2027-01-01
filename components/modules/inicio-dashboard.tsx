@@ -26,6 +26,10 @@ import {
   ASSINATURAS_DEMO_KEY, dueSoonCount, normalizeCampaign,
   normalizeParticipant, type AssinaturasState,
 } from '@/lib/assinaturas';
+import {
+  FORMULARIOS_DEMO_KEY, dueSoonForms, normalizeAudience, normalizeForm,
+  normalizeMark, type FormulariosState,
+} from '@/lib/formularios';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Permission } from '@/lib/types';
@@ -162,6 +166,61 @@ function useAssinaturasDueCount(enabled: boolean): number | null {
   return count;
 }
 
+// Contagem de formulários vencendo (0085): mesma leitura por demanda
+// das assinaturas, só os abertos para a pessoa sem resposta vencendo
+// em até 3 dias ou atrasados, sem conteúdo de resposta no Início.
+function useFormulariosDueCount(enabled: boolean): number | null {
+  const { mode, currentUser } = useHub();
+  const userId = currentUser?.id ?? null;
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setCount(null);
+    if (!enabled || !userId) return;
+    const compute = (state: FormulariosState) => {
+      if (alive) {
+        setCount(dueSoonForms(
+          state.forms, state.audience, state.marks, userId, new Date()));
+      }
+    };
+    if (mode === 'demo') {
+      try {
+        const raw = window.localStorage.getItem(FORMULARIOS_DEMO_KEY);
+        if (raw) compute(JSON.parse(raw) as FormulariosState);
+        else if (alive) setCount(0);
+      } catch { if (alive) setCount(0); }
+      return () => { alive = false; };
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    void (async () => {
+      const audience = await supabase.from('form_audience')
+        .select('*').eq('member_id', userId).limit(200);
+      if (!alive || audience.error) return;
+      if (!audience.data?.length) { setCount(0); return; }
+      const ids = [...new Set(audience.data.map(
+        (row) => String((row as Record<string, unknown>).form_id)))];
+      const [forms, marks] = await Promise.all([
+        supabase.from('form_surveys').select('*').in('id', ids).limit(200),
+        supabase.from('form_response_marks').select('*')
+          .eq('member_id', userId).limit(200),
+      ]);
+      if (!alive || forms.error || marks.error) return;
+      compute({
+        templates: [], responses: [], drafts: [],
+        forms: (forms.data ?? []).map(
+          (row) => normalizeForm(row as Record<string, unknown>)),
+        audience: audience.data.map(
+          (row) => normalizeAudience(row as Record<string, unknown>)),
+        marks: (marks.data ?? []).map(
+          (row) => normalizeMark(row as Record<string, unknown>)),
+      });
+    })();
+    return () => { alive = false; };
+  }, [enabled, mode, userId]);
+  return count;
+}
+
 function RadarSubsystemLine({
   sub, canSeeTasks,
 }: { sub: RadarSubsystem; canSeeTasks: boolean }) {
@@ -217,6 +276,7 @@ export function DashboardModule() {
   );
   const availableKey = available.join(',');
   const assinaturasDue = useAssinaturasDueCount(available.includes('precisa'));
+  const formulariosDue = useFormulariosDueCount(available.includes('precisa'));
 
   // Personalização por usuário neste navegador: só ordem e ocultos dos
   // blocos, sem dado da equipe. A preferência antiga migra na leitura
@@ -268,9 +328,10 @@ export function DashboardModule() {
 
   const faixa = useMemo(() => {
     if (!input) return null;
-    return precisaDeVoce(input, assinaturasDue);
+    return precisaDeVoce(input, assinaturasDue, formulariosDue);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, currentUser, mode, pendingRegistrations, now, assinaturasDue]);
+  }, [data, currentUser, mode, pendingRegistrations, now, assinaturasDue,
+    formulariosDue]);
 
   if (!currentUser || !input || !derived || !faixa) return null;
   const effectivePrefs = prefs ?? defaultPrefs(available);

@@ -3,7 +3,7 @@
 import {
   Activity, BarChart3, BellRing, BookOpen, Bot, Box, Brain, CalendarDays, Car,
   CheckSquare, ClipboardList, Cog, FileCog, FileSignature, FileText, Flag, FlaskConical, Gauge, Hammer, Handshake, HeartHandshake, Home,
-  KanbanSquare, LayoutDashboard, Lightbulb, Megaphone, Network, Package, Scale,
+  KanbanSquare, LayoutDashboard, Lightbulb, ListChecks, Megaphone, Network, Package, Scale,
   Settings, ShieldCheck, ShoppingCart, Trophy, UserPlus,
   Users, Wallet, Wrench, type LucideIcon,
 } from 'lucide-react';
@@ -12,7 +12,7 @@ import {
 export const NAV_ICONS: Record<string, LucideIcon> = {
   Activity, BarChart3, BellRing, BookOpen, Bot, Box, Brain, CalendarDays, Car,
   CheckSquare, ClipboardList, Cog, FileCog, FileSignature, FileText, Flag, FlaskConical, Gauge, Hammer, Handshake, HeartHandshake, Home,
-  KanbanSquare, LayoutDashboard, Lightbulb, Megaphone, Network, Package, Scale,
+  KanbanSquare, LayoutDashboard, Lightbulb, ListChecks, Megaphone, Network, Package, Scale,
   Settings, ShieldCheck, ShoppingCart, Trophy, UserPlus,
   Users, Wallet, Wrench,
 };

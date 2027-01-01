@@ -2,7 +2,7 @@
 
 Hub próprio no grupo Dia a dia, depois de Regulamento, com quatro
 abas: Para assinar, Meus documentos, Coletas e Modelos. Navegação
-com 16 hubs e 39 abas. Todo membro ativo abre as duas primeiras,
+com 17 hubs e 42 abas. Todo membro ativo abre as duas primeiras,
 porque qualquer pessoa pode ser chamada a assinar. Coletas abre para
 quem cria coleta ou acompanha todas; Modelos, para quem cria.
 

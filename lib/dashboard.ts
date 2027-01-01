@@ -475,7 +475,7 @@ export interface PrecisaDeVoce {
   openMine: number | null;
   openMineHref: string;
   /** Nada pendente, declarado. Só é true quando também já se sabe que
-   *  não há assinatura vencendo: contagem de assinaturas ainda não
+   *  não há assinatura nem formulário vencendo: contagem ainda não
    *  carregada (null) nunca vira calma falsa. */
   calm: boolean;
 }
@@ -487,6 +487,7 @@ export interface PrecisaDeVoce {
  */
 export function precisaDeVoce(
   input: DashboardInput, assinaturasDueCount: number | null = null,
+  formulariosDueCount: number | null = 0,
 ): PrecisaDeVoce {
   const { data, user, has } = input;
   const now = input.now ?? Date.now();
@@ -547,6 +548,18 @@ export function precisaDeVoce(
         : 'assinaturas vencendo ou atrasadas',
       count: assinaturasDueCount,
       href: '/documentos-e-assinaturas?aba=para-assinar', tone: 'yellow',
+    });
+  }
+  // Formulário vencendo (0085): mesma faixa e mesma regra das
+  // assinaturas, contagem própria sem conteúdo de resposta.
+  if (formulariosDueCount) {
+    items.push({
+      id: 'formularios', urgency: 0,
+      label: formulariosDueCount === 1
+        ? 'formulário vencendo ou atrasado'
+        : 'formulários vencendo ou atrasados',
+      count: formulariosDueCount,
+      href: '/formularios-e-pesquisas?aba=para-responder', tone: 'yellow',
     });
   }
   // Fila de cadastros sem perfil: só quem aprova (members.approve) vê a
@@ -648,7 +661,8 @@ export function precisaDeVoce(
     items,
     openMine,
     openMineHref: '/inicio?aba=minhas-atividades&filtro=abertas',
-    calm: items.length === 0 && assinaturasDueCount === 0,
+    calm: items.length === 0 && assinaturasDueCount === 0
+      && formulariosDueCount === 0,
   };
 }
 

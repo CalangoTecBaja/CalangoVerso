@@ -2,7 +2,7 @@
 // interface: validação de campos e respostas, público por recorte,
 // progresso com baixados e trava de lembrete, PDF de cópia para
 // assinar no Gov, PDF de conferência com método gov_br e histórico
-// interno desenhado ou digitado preservado, navegação 16 hubs/39 abas,
+// interno desenhado ou digitado preservado, navegação 17 hubs/42 abas,
 // permissões por cargo (comando as três, gerente e líder só
 // create, selo nada), CalangoGPT fora por desenho e busca sem
 // documento. Ondas A1 a A4: superfície enxuta, seis modelos de
@@ -261,9 +261,9 @@ check('fluxo Gov: rótulo, cópia sem assinatura interna e conferência', () => 
     'resumo do arquivo assinado na conferência');
 });
 
-check('navegação 16 hubs e 39 abas, hub depois de Regulamento', () => {
-  assert.equal(nav.HUBS.length, 16);
-  assert.equal(nav.HUBS.flatMap((h) => h.tabs).length, 39);
+check('navegação 17 hubs e 42 abas, hub depois de Regulamento', () => {
+  assert.equal(nav.HUBS.length, 17);
+  assert.equal(nav.HUBS.flatMap((h) => h.tabs).length, 42);
   const labels = nav.HUBS.map((h) => h.label);
   assert.equal(labels.indexOf('Documentos e assinaturas'),
     labels.indexOf('Regulamento') + 1);

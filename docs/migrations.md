@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 83 arquivos: 0001–0084, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0083, rodadas por Marcelo (a 0080 em 2026-12-30 e a 0081, a 0082 e a 0083 em 2026-12-31); a 0084 é a próxima, antes do deploy do código que depende dela.
+Editor do Supabase. São 84 arquivos: 0001–0085, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0084, rodadas por Marcelo (a 0080 em 2026-12-30 e a 0081, a 0082, a 0083 e a 0084 em 2026-12-31); a 0085 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -106,7 +106,9 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 
 | 0082 | `0082_assinaturas_criador_le_assinados.sql` | Quem criou a coleta e indicou outro responsável lê coleta, participantes, arquivos e eventos e baixa a versão assinada de cada pessoa, sem comandar a coleta e sem ler resposta de campo. Download do assinado registra evento `assinado_baixado` com quem baixou, sem conteúdo. Aditiva e idempotente. Aplicada em produção por Marcelo em 2026-12-31 |
 | 0083 | `0083_acessos_equipe.sql` | Acessos da equipe na Administração: RPC `admin_member_logins` lê o último login do provedor de autenticação (`auth.users.last_sign_in_at`) de contas ativas e cadastros aguardando aprovação, com troca da senha inicial pendente, só para Capitania, Vice-capitania ou selo técnico e sem e-mail nem dado sensível. Conta arquivada fora da lista. Aditiva e idempotente. Aplicada em produção por Marcelo em 2026-12-31 |
-| 0084 | `0084_conta_oculta.sql` | Conta oculta das listas da equipe: `profiles.is_hidden` com `hidden_at` e `hidden_by`, RPC `set_member_hidden` só para Capitania, Vice-capitania ou selo técnico, com histórico e cerca de update direto. A pessoa continua acessando normalmente, com cargo e dados intactos; diretório, completude, aniversários, vínculos de cargo, subsistema, núcleo e selo e histórico institucional só entregam a conta oculta para a própria pessoa e para quem abre a Administração. Acessos da equipe passa a marcar a conta oculta. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
+| 0084 | `0084_conta_oculta.sql` | Conta oculta das listas da equipe: `profiles.is_hidden` com `hidden_at` e `hidden_by`, RPC `set_member_hidden` só para Capitania, Vice-capitania ou selo técnico, com histórico e cerca de update direto. A pessoa continua acessando normalmente, com cargo e dados intactos; diretório, completude, aniversários, vínculos de cargo, subsistema, núcleo e selo e histórico institucional só entregam a conta oculta para a própria pessoa e para quem abre a Administração. Acessos da equipe passa a marcar a conta oculta. Aditiva e idempotente. Aplicada em produção por Marcelo em 2026-12-31 |
+
+| 0085 | `0085_formularios_pesquisas.sql` | Formulários e pesquisas: hub próprio no Dia a dia com Para responder, Meus formulários e Modelos, editor em cartões, público nominal congelado na abertura com a cerca de escopo das assinaturas, prazo com fechamento automático, rascunho privado, resposta identificada ou anônima sem vínculo no banco com marca separada e resumo anônimo só a partir de 5 respostas, faltantes com lembrete uma vez por dia, exportação registrada e quatro modelos de partida em rascunho. Permissões próprias `forms.create`, `forms.manage_all` e `forms.export`; selo técnico não lê resposta. CalangoGPT fora por desenho. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -114,8 +116,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 83 migrations
-versionadas até 0084. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 84 migrations
+versionadas até 0085. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -132,7 +134,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0084)**, não o estado real
+a última migration **versionada no código (0085)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

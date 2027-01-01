@@ -1,6 +1,6 @@
 # Matriz de permissões auditada (gerado por scripts/audit-permissions.mjs)
 
-Total: **66 permissões × 7 cargos**
+Total: **69 permissões × 7 cargos**
 (capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee).
 
 - Permissões que TODOS os cargos têm (não diferenciam ninguém): dashboard.view, announcements.view, calendar.view, prototypes.view, subsystems.view, projects.view, members.view, members.view_directory, competitions.view, knowledge.view, ai.use, ai.use_internal_tools
@@ -10,7 +10,7 @@ Total: **66 permissões × 7 cargos**
 
 | Permissão | Cargos | Quem tem | Usos no app | Usos no SQL |
 |---|---|---|---|---|
-| dashboard.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 54 | 33 |
+| dashboard.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 56 | 33 |
 | announcements.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 13 | 24 |
 | announcements.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 14 |
 | calendar.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 16 | 21 |
@@ -76,6 +76,9 @@ Total: **66 permissões × 7 cargos**
 | signatures.create | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 2 | 5 |
 | signatures.manage_all | 2/7 | capitania, vice-capitania | 2 | 14 |
 | signatures.export | 2/7 | capitania, vice-capitania | 1 | 14 |
+| forms.create | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 5 |
+| forms.manage_all | 2/7 | capitania, vice-capitania | 2 | 17 |
+| forms.export | 2/7 | capitania, vice-capitania | 1 | 5 |
 
 ## Proposta enxuta (~30) — NÃO aplicada, aguarda aprovação item a item
 
@@ -97,7 +100,7 @@ de membro ativo. ai.use + ai.use_internal_tools viram uma; ai.manage_knowledge
 + ai.approve_memories viram ai.manage_knowledge; ai.use_external_search
 fica (custo/privacidade).
 
-Resultado estimado: 66 → ~30, sem tocar nas sensíveis.
+Resultado estimado: 69 → ~30, sem tocar nas sensíveis.
 Cada fusão muda RLS + matriz + telas: entra uma a uma, com teste por cargo,
 depois da homologação — não antes.
 

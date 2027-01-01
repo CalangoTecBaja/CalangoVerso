@@ -122,7 +122,9 @@
     "test:acessos-equipe": "node scripts/test-acessos-equipe.mjs",
     "test:pg-acessos-equipe": "node scripts/acessos-equipe-pg.mjs",
     "test:conta-oculta": "node scripts/test-conta-oculta.mjs",
-    "test:pg-conta-oculta": "node scripts/conta-oculta-pg.mjs"
+    "test:pg-conta-oculta": "node scripts/conta-oculta-pg.mjs",
+    "test:formularios": "node scripts/test-formularios.mjs",
+    "test:pg-formularios": "node scripts/formularios-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

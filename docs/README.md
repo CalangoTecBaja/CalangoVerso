@@ -10,14 +10,15 @@ Vercel — segredo continua só em variável de ambiente, nunca no código).
 | Documento | Conteúdo |
 |---|---|
 | [arquitetura.md](arquitetura.md) | Stack, estrutura do código, demo isolado × produção, fronteiras |
-| [permissoes-rbac.md](permissoes-rbac.md) | 7 cargos, 66 permissões, categorias sensíveis, aprovação de cadastro |
-| [migrations.md](migrations.md) | Migrations 0001–0084 (sem 0022), baseline, ordem de aplicação |
+| [permissoes-rbac.md](permissoes-rbac.md) | 7 cargos, 69 permissões, categorias sensíveis, aprovação de cadastro |
+| [migrations.md](migrations.md) | Migrations 0001–0085 (sem 0022), baseline, ordem de aplicação |
 | [deploy.md](deploy.md) | Vercel + Supabase, variáveis de ambiente, PWA/cache |
 | [homologacao.md](homologacao.md) | Roteiro smoke de homologação |
 | [operacao-lgpd.md](operacao-lgpd.md) | Operação, solicitações do titular, retenção/base legal |
 | [calangogpt.md](calangogpt.md) | Fronteira de confiança, modo local × provedor, limites |
 | [cad.md](cad.md) | Modelo CAD: otimização no navegador, limites, unidade, associações |
 | [assinaturas.md](assinaturas.md) | Documentos e assinaturas: modelo, coleta, participação, PDF e limite jurídico |
+| [formularios.md](formularios.md) | Formulários e pesquisas: editor, público, anônima sem vínculo, resumo e exportação |
 | [ric.md](ric.md) | Repositório de Ideias e URLs externas exatas |
 | [limites-conhecidos.md](limites-conhecidos.md) | Limites e pendências conhecidos |
 | [RELATORIO-FINAL.md](RELATORIO-FINAL.md) | Relatório final (§47): classificação das entregas e pendências |

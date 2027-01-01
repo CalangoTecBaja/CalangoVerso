@@ -1361,6 +1361,11 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'documentos-assinaturas/meus-documentos': PERSONAL_TIPS,
   'documentos-assinaturas/coletas': PERSONAL_TIPS,
   'documentos-assinaturas/modelos': PERSONAL_TIPS,
+  // Formulários e pesquisas fora por desenho (0085): só dicas
+  // pessoais genéricas, nenhuma dica nasce de resposta ou pendência.
+  'formularios-pesquisas/para-responder': PERSONAL_TIPS,
+  'formularios-pesquisas/meus-formularios': PERSONAL_TIPS,
+  'formularios-pesquisas/modelos': PERSONAL_TIPS,
 };
 
 /**

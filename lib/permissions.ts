@@ -104,6 +104,7 @@ const ALL: Permission[] = [
   'members.view_access_logs',
   ...SENSITIVE_MEMBER_PERMISSIONS,
   'signatures.create', 'signatures.manage_all', 'signatures.export',
+  'forms.create', 'forms.manage_all', 'forms.export',
   'drivers.view', 'drivers.manage', 'recruitment.view',
   'recruitment.manage', 'competitions.view', 'competitions.manage',
   'knowledge.view', 'knowledge.manage', 'reports.view', 'settings.manage', 'admin.access',
@@ -155,6 +156,8 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, Permission[]> = {
     // Assinaturas (0073): gerente cria modelo e coleta no próprio
     // escopo; acompanhar todas e exportar é do comando.
     'signatures.create',
+    // Formulários (0085): mesmo desenho, criar no próprio escopo.
+    'forms.create',
   ],
   // Segundo do subsistema: move tarefa e estoque, pede compra, sem
   // aprovar compra/dinheiro/cargo (sem purchases.approve, finance.*,
@@ -168,6 +171,7 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, Permission[]> = {
     'ai.manage_knowledge', 'ai.approve_memories',
     // Assinaturas (0073): líder cria no próprio escopo, como o gerente.
     'signatures.create',
+    'forms.create',
   ],
   // Executa como antes da hierarquia, sem ampliação.
   membro: [

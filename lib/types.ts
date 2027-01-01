@@ -74,7 +74,13 @@ export type Permission =
   // acompanhar qualquer coleta (comando) e exportar estados com log.
   // Assinar a própria participação não é permissão de cargo. O selo
   // técnico não recebe nenhuma das três.
-  | 'signatures.create' | 'signatures.manage_all' | 'signatures.export';
+  | 'signatures.create' | 'signatures.manage_all' | 'signatures.export'
+  // Formulários e pesquisas (migration 0085): criar formulário e
+  // modelo, acompanhar qualquer formulário (comando) e exportar
+  // respostas com registro. Responder não é permissão de cargo:
+  // quem está no público responde. O selo técnico não recebe
+  // nenhuma das três e não lê resposta por selo.
+  | 'forms.create' | 'forms.manage_all' | 'forms.export';
 
 export interface Member {
   id: string;
