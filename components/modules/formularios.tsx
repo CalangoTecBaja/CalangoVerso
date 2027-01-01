@@ -1878,7 +1878,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           .order('created_at', { ascending: false }).limit(500),
         supabase.from('form_audience').select('*').limit(10000),
         supabase.from('form_responses').select('*')
-          .order('created_at', { ascending: true }).limit(5000),
+          .order('submitted_at', { ascending: true }).limit(5000),
         supabase.from('form_response_marks').select('*').limit(10000),
         supabase.from('form_drafts').select('*').limit(500),
       ]);

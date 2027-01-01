@@ -402,4 +402,42 @@ check('pergunta nova com id e chave únicos por tipo', () => {
   assert.equal(formularios.validateQuestions([a, b, escala]), null);
 });
 
+check('consulta do cliente só usa coluna que a migration criou', () => {
+  const migration = readFileSync(
+    join(root, 'supabase/migrations/0085_formularios_pesquisas.sql'),
+    'utf8');
+  const columns = {};
+  for (const match of migration.matchAll(
+    /create table if not exists public\.(form_\w+) \(([\s\S]*?)\n\);/g)) {
+    columns[match[1]] = new Set(
+      [...match[2].matchAll(/^ {2}(\w+) /gm)].map((m) => m[1]));
+  }
+  assert.ok(Object.keys(columns).length >= 7, 'tabelas da 0085 lidas');
+  const sources = [
+    'components/modules/formularios.tsx',
+    'components/modules/inicio-dashboard.tsx',
+    'components/global-search.tsx',
+  ];
+  for (const rel of sources) {
+    const source = readFileSync(join(root, rel), 'utf8');
+    for (const chain of source.matchAll(
+      /\.from\('(form_\w+)'\)((?:(?!\.from\(|;)[\s\S])*)/g)) {
+      const table = chain[1];
+      assert.ok(columns[table], `${rel}: tabela ${table} existe`);
+      const used = [];
+      for (const call of chain[2].matchAll(
+        /\.(?:order|eq|in)\('(\w+)'/g)) used.push(call[1]);
+      for (const call of chain[2].matchAll(/\.select\('([^']+)'\)/g)) {
+        if (call[1] !== '*') {
+          used.push(...call[1].split(',').map((c) => c.trim()));
+        }
+      }
+      for (const column of used) {
+        assert.ok(columns[table].has(column),
+          `${rel}: ${table}.${column} existe na migration`);
+      }
+    }
+  }
+});
+
 console.log(`test-formularios: ${passed} verificações ok`);

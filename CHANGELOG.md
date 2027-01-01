@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Formulários carrega sem erro de coluna)
+
+- Defeito ao vivo relatado por Marcelo: a tela de Formulários e
+  pesquisas mostrava erro de coluna inexistente e lista vazia, mesmo
+  com rascunho criado. Causa: a carga ordenava as respostas por
+  `created_at`, coluna que a migration 0085 não criou em
+  `form_responses`; a coluna de envio é `submitted_at`. Um erro na
+  carga derrubava a lista inteira.
+- Correção na raiz: ordenar por `submitted_at`. Auditoria das
+  consultas irmãs em Formulários, Início e busca global: as demais
+  colunas pedidas existem na 0085. Trava nova na suíte de
+  formulários cruza toda coluna pedida pelo cliente com as colunas
+  da migration. Sem migration nova.
+
 ## 2026-12-31 (Formulários e pesquisas, ondas 1 a 3)
 
 - Hub novo no Dia a dia, depois de Documentos e assinaturas: Para
