@@ -188,4 +188,17 @@ check('C2: escala tipográfica fechada, h1 um degrau só', () => {
   assert.ok(!ui.includes('clamp(1.75rem,7vw,2.25rem)'));
 });
 
+
+check('Polimento visual: dashboard em duas colunas só em largura suficiente, ordem e densidade intactas', () => {
+  const dash = read('components/modules/inicio-dashboard.tsx');
+  assert.ok(dash.includes('density-gap grid grid-cols-1 items-start xl:grid-cols-2'));
+  assert.ok(dash.includes('visible.map((id)'));
+  assert.ok(!dash.includes('grid-flow-dense'));
+  const shell = read('components/shell.tsx');
+  assert.ok(shell.includes('density-target relative flex min-h-10'));
+  assert.ok(shell.includes('lg:space-y-0'));
+  const eng = read('components/modules/engenharia.tsx');
+  assert.ok(eng.includes('density-gap grid sm:grid-cols-2 xl:grid-cols-3'));
+});
+
 console.log(`\n${passed} verificações da OR6 passaram.`);

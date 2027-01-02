@@ -428,7 +428,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           onMouseLeave={compact ? () => setTooltip(null) : undefined}
           onFocus={compact ? showTooltip(ariaLabel) : undefined}
           onBlur={compact ? () => setTooltip(null) : undefined}
-          className={`density-target relative flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition ${
+          className={`density-target relative flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition lg:py-1.5 ${
             compact ? 'justify-center px-0' : ''
           } ${
             active
@@ -499,7 +499,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <Link
         href="/inicio?aba=dashboard"
         aria-label="Calangoverso: Toda equipe tem uma história. A nossa tem um verso."
-        className={`flex min-h-10 items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
+        className={`flex min-h-10 items-center gap-3 px-4 py-4 lg:py-3 ${compact ? 'justify-center px-2' : ''}`}
       >
         <Image
           src="/logo-calangotec-baja.png"
@@ -522,7 +522,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
       <nav
         aria-label="Navegação principal"
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 lg:pb-2"
         onScroll={() => { if (tooltip) setTooltip(null); }}
       >
         {(['Dia a dia', 'Carro', 'Gestão'] as NavGroup[]).map((group) => {
@@ -536,9 +536,9 @@ export default function Shell({ children }: { children: ReactNode }) {
             (sum, hub) => sum + (badges.get(hub.slug)?.count ?? 0), 0,
           );
           return (
-            <div key={group} className="mt-2">
+            <div key={group} className="mt-2 lg:mt-1">
               {compact ? (
-                <div aria-hidden className="mx-2 my-2 border-t border-carbon-700" />
+                <div aria-hidden className="mx-2 my-2 border-t border-carbon-700 lg:my-1" />
               ) : (
                 <button
                   type="button"
@@ -559,7 +559,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 </button>
               )}
               {open && (
-                <ul className="space-y-0.5">
+                <ul className="space-y-0.5 lg:space-y-0">
                   {groupHubs.map((hub) => <li key={hub.slug}>{hubItem(hub, compact)}</li>)}
                 </ul>
               )}
@@ -572,7 +572,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => patchPrefs({ collapsed: !collapsed })}
-          className={`density-target hidden min-h-10 items-center gap-2 border-t border-carbon-700 px-4 py-3 text-sm text-neutral-400 transition hover:text-white lg:flex ${
+          className={`density-target hidden min-h-10 items-center gap-2 border-t border-carbon-700 px-4 py-2 text-sm text-neutral-400 transition hover:text-white lg:flex ${
             compact ? 'justify-center px-2' : ''
           }`}
           aria-label={compact ? 'Expandir menu' : 'Recolher menu'}

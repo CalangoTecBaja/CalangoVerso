@@ -498,7 +498,7 @@ export function SubsistemasModule() {
           )}
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="density-gap grid sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((s) => {
             const members = visibleMembers(data.members, currentUser?.id).filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id));
             const tasks = data.tasks.filter((t) => t.subsystem_id === s.id);
@@ -507,7 +507,7 @@ export function SubsistemasModule() {
             const subOverdue = open.filter((t) => isTaskOverdue(t)).length;
             const subBlocked = open.filter((t) => (dependencyState(t, data.tasks).blocked || t.status === 'bloqueado')).length;
             return (
-              <article key={s.id} className={`${cardCls} flex min-w-0 flex-col p-4`}
+              <article key={s.id} className={`${cardCls} density-card flex min-w-0 flex-col`}
                 style={{ borderTop: `4px solid ${subsystemColor(s)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="flex min-w-0 items-center gap-2 font-title text-xl leading-tight ">

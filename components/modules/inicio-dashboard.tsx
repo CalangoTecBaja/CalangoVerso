@@ -68,7 +68,7 @@ function WidgetShell({
 }) {
   return (
     <section aria-label={WIDGET_LABELS[id]} className={`${cardCls} density-card`}>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <div>
           <h2 className="flex items-center gap-2 font-title text-xl text-neutral-900 dark:text-neutral-50">
             <span className="text-yellow-800 dark:text-calango">{WIDGET_ICONS[id]}</span>
@@ -404,14 +404,14 @@ export function DashboardModule() {
             hrefLabel="Cronograma macro"
           >
             {milestone ? (
-              <div className="flex flex-wrap items-stretch gap-4">
+              <div className="flex flex-wrap items-stretch gap-3">
                 <div className="flex min-w-32 flex-col items-center justify-center rounded-lg bg-calango px-4 py-3 text-center text-black">
-                  <span className="font-display text-5xl font-bold leading-none">{milestone.days}</span>
+                  <span className="font-display text-4xl font-bold leading-none sm:text-5xl">{milestone.days}</span>
                   <span className="text-xs font-bold uppercase tracking-widest">
                     {milestone.days === 1 ? 'dia' : 'dias'}
                   </span>
                 </div>
-                <div className="min-w-56 flex-1">
+                <div className="min-w-0 flex-1 basis-48">
                   <p className="flex flex-wrap items-center gap-2">
                     <Pill tone="yellow">
                       {milestone.kind === 'marco'
@@ -648,7 +648,7 @@ export function DashboardModule() {
               </h3>
               <ul className="density-list">
                 {items.map((item) => (
-                  <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                  <li key={item.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-sm">
                     <span className="flex min-w-0 items-start gap-2">
                       <Pill tone="neutral">
                         {item.kind === 'lembrete' && <BellRing size={11} aria-hidden />}
@@ -965,7 +965,7 @@ export function DashboardModule() {
           </button>
         </div>
       ) : (
-        <div className="density-gap grid">
+        <div className="density-gap grid grid-cols-1 items-start xl:grid-cols-2">
           {visible.map((id) => <div key={id} className="contents">{renderWidget(id)}</div>)}
         </div>
       )}

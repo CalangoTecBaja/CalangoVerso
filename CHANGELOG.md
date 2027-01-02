@@ -4,6 +4,24 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-02 (Polimento visual: grade do início, menu e subsistemas)
+
+- Início em duas colunas só em telas largas (xl), uma coluna nas
+  menores, com a ordem de leitura e de personalização preservada e
+  sem altura mínima artificial. Cabeçalho de widget e bloco do
+  marco mais compactos, número de dias e datas se adaptando à
+  largura sem empurrar o cartão.
+- Menu lateral mais compacto no desktop: espaçamentos decorativos
+  entre grupos, logo e linhas menores, mantendo alvos de 40px,
+  drawer, modo recolhido, selos, rotas e rolagem interna.
+- Grade de subsistemas com duas colunas até xl e três em telas
+  maiores, respeitando os tokens de densidade no respiro e no
+  cartão. Ícones, cores, dados e o texto de subsistema sem tarefas
+  ficam como estavam. Verificação nova em `test:or6-visual` trava
+  grade, ordem e densidade. Marca, temas, densidade, ordem dos
+  widgets, rotas e dados preservados; conferência visual nos
+  breakpoints e nos dois temas fica para o smoke.
+
 ## 2027-01-02 (Refatoração: adaptadores e campos compartilhados)
 
 - Adaptadores puros de Formulários (perguntas, modelos, público,
