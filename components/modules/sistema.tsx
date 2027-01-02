@@ -10,6 +10,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { HUBS, tabHref } from '@/lib/nav';
 import {
   PENDING_DECISIONS, SCHEMA_MIGRATION, hubStatusSummary, partialTabs,
+  caliStatusPresentation, type CaliStatusState,
 } from '@/lib/platform-status';
 import {
   ASSISTENTE_PREFS_EVENT, DICAS_FREQUENCY_HINTS, DICAS_FREQUENCY_LABELS,
@@ -1294,24 +1295,12 @@ export function AdministracaoModule() {
 // ---------------------------------------------------------------------------
 // Status da Plataforma: estado real para admin.access, sem segredos.
 // Revisado em 2026-12-25 contra a realidade: status das abas vem de
-// lib/nav.ts (parcial só o hub CalangoGPT, sem provedor da equipe), o
+// lib/nav.ts (cobertura funcional, não disponibilidade do provedor), o
 // ambiente de mode/loadError, o CalangoGPT de /api/cali/status e o Modelo
 // CAD da linha atual de cad_models. O que o navegador não verifica
 // (SMTP, backup) entra como pendência conhecida declarada, nunca como
 // estado inventado. Histórico vive no CHANGELOG, não duplicado aqui.
 // ---------------------------------------------------------------------------
-
-type CaliStatusState =
-  | { state: 'carregando' }
-  | { state: 'erro'; message: string }
-  | {
-      state: 'ok';
-      mode: 'local' | 'provedor';
-      provider?: string;
-      model?: string;
-      externalSearchConfigured: boolean;
-      embeddingsConfigured: boolean;
-    };
 
 type CadStatusState =
   | { state: 'demo' }
@@ -1432,13 +1421,8 @@ export function StatusPlataformaModule() {
   const completeTabs = summaries.reduce((sum, s) => sum + s.completo, 0);
   const aiSettings = data.ai_settings[0];
 
-  const caliLabel = cali.state === 'carregando'
-    ? 'Verificando…'
-    : cali.state === 'erro'
-      ? `Não verificado (${cali.message})`
-      : cali.mode === 'provedor'
-        ? `Provedor configurado: ${cali.provider ?? 'provedor'} · ${cali.model ?? 'modelo não informado'}`
-        : 'Modo local, sem provedor da equipe';
+  const caliPresentation = caliStatusPresentation(cali);
+  const caliLabel = caliPresentation.label;
 
   const cadRow = cad.state === 'demo'
     ? {
@@ -1485,15 +1469,13 @@ export function StatusPlataformaModule() {
     },
     {
       name: 'E-mail: SMTP próprio',
-      state: 'Pendente de configuração',
-      detail: 'Sem SMTP, recuperação de senha e convites usam o mailer embutido, limitado a 2 e-mails por hora no projeto. A confirmação de cadastro está desligada e a fila de aprovação é o controle.',
+      state: 'Pendência conhecida, não verificada nesta tela',
+      detail: 'Sem SMTP próprio, recuperação de senha e convites usam o mailer embutido, limitado a 2 e-mails por hora no projeto. A confirmação de cadastro está desligada e a fila de aprovação é o controle. Conferir a configuração efetiva no Supabase antes de declarar resolvido.',
     },
     {
       name: 'CalangoGPT: provedor de IA',
       state: caliLabel,
-      detail: cali.state === 'ok' && cali.mode === 'provedor'
-        ? 'Chave só no servidor, nunca exibida aqui.'
-        : 'Modo local é o oficial declarado. Provedor é decisão de conta e custo da equipe.',
+      detail: caliPresentation.detail,
     },
     {
       name: 'CalangoGPT: embeddings e pesquisa externa',
@@ -1507,8 +1489,8 @@ export function StatusPlataformaModule() {
     cadRow,
     {
       name: 'Backup e monitoramento',
-      state: 'Pendência operacional',
-      detail: 'Sem rotina de cópia fora do plano gratuito nem captura de erro em produção. Definir responsável e frequência.',
+      state: 'Pendência conhecida, não verificada nesta tela',
+      detail: 'Sem rotina de cópia fora do plano gratuito nem captura de erro em produção, até conferência contrária no ambiente. Definir responsável e frequência e validar restauração isolada.',
     },
   ];
 
@@ -1547,18 +1529,14 @@ export function StatusPlataformaModule() {
           },
           {
             label: 'Abas completas', value: `${completeTabs} de ${totalTabs}`,
-            hint: `${HUBS.length} hubs; parciais só no CalangoGPT`,
+            hint: `${HUBS.length} hubs; classificação funcional, não saúde do serviço`,
             tone: 'green',
           },
           {
             label: 'CalangoGPT',
-            value: cali.state === 'ok'
-              ? (cali.mode === 'provedor' ? 'Provedor' : 'Modo local')
-              : 'Verificando',
-            hint: cali.state === 'ok' && cali.mode === 'local'
-              ? 'Sem provedor da equipe'
-              : undefined,
-            tone: cali.state === 'ok' && cali.mode === 'provedor' ? 'green' : 'yellow',
+            value: caliPresentation.value,
+            hint: caliPresentation.detail,
+            tone: cali.state === 'ok' && cali.mode === 'provedor' ? undefined : 'yellow',
           },
         ]}
       />
@@ -1591,7 +1569,7 @@ export function StatusPlataformaModule() {
 
           <StatusSection
             title="Parciais, com o limite"
-            hint="Só o CalangoGPT, sem provedor da equipe."
+            hint="Cobertura funcional versionada; a configuração atual do CalangoGPT aparece em Dependências e configuração."
           >
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
               {partial.map(({ hub, tab }) => (

@@ -109,11 +109,11 @@ export const HUBS: Hub[] = [
   {
     slug: 'cali', href: '/cali', label: 'CalangoGPT', icon: 'Bot', group: 'Dia a dia', defaultTab: 'conversa',
     tabs: [
-      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'Sem provedor da equipe: modo local identificado.', headerRule: 'Só respondo com o que você pode abrir.' },
-      { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Aprovação humana. Provedor pendente; nada sensível.', headerRule: 'Aprovação humana por escopo, nunca pela própria pessoa. Nada sensível; exclua as suas quando o banco permite (LGPD).' },
-      { slug: 'rascunhos', label: 'Rascunhos', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Rascunhos para revisão humana. Provedor pendente.', headerRule: 'Só registros que você pode abrir. Revisão humana, nunca oficial.' },
-      { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Sem embeddings: busca por termos, com citação.', headerRule: 'Só fontes publicadas que você pode abrir. Permissão verificada antes da busca.' },
-      { slug: 'controle', label: 'Control Center', icon: 'Gauge', status: 'parcial', permission: ['ai.manage_settings', 'ai.view_usage'], description: 'Uso e limites. Provedor e preços pendentes.', headerRule: 'Sem conversa alheia. Chave só no servidor.' },
+      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'Conversa com provedor configurado ou modo local identificado pelo servidor.', headerRule: 'Só respondo com o que você pode abrir.' },
+      { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Aprovação humana; recursos dependem do provedor e do escopo. Nada sensível.', headerRule: 'Aprovação humana por escopo, nunca pela própria pessoa. Nada sensível; exclua as suas quando o banco permite (LGPD).' },
+      { slug: 'rascunhos', label: 'Rascunhos', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Rascunhos para revisão humana; recursos dependem do provedor.', headerRule: 'Só registros que você pode abrir. Revisão humana, nunca oficial.' },
+      { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Busca por termos ou embeddings configurados, com citação e permissão.', headerRule: 'Só fontes publicadas que você pode abrir. Permissão verificada antes da busca.' },
+      { slug: 'controle', label: 'Control Center', icon: 'Gauge', status: 'parcial', permission: ['ai.manage_settings', 'ai.view_usage'], description: 'Uso e limites conforme a configuração de provedor e preços.', headerRule: 'Sem conversa alheia. Chave só no servidor.' },
     ],
   },
   {

@@ -33,7 +33,7 @@ const status = await loadTs('lib/platform-status.ts', 'platform-status.mjs', {
   "from './nav'": "from './nav.mjs'",
 });
 const { HUBS } = nav;
-const { SCHEMA_MIGRATION, PENDING_DECISIONS, hubStatusSummary, partialTabs } = status;
+const { SCHEMA_MIGRATION, PENDING_DECISIONS, hubStatusSummary, partialTabs, caliStatusPresentation } = status;
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
@@ -101,6 +101,20 @@ check('aba sem ruído antigo: sem histórico manual, versão ou hint falso', () 
   assert.ok(source.includes('SMTP'));
   assert.ok(source.includes('Backup e monitoramento'));
   assert.ok(source.includes("from('cad_models')"));
+});
+
+check('configuração do CalangoGPT distingue consulta, erro, local e provedor', () => {
+  const common = { state: 'ok', embeddingsConfigured: false, externalSearchConfigured: false };
+  assert.equal(caliStatusPresentation({ state: 'carregando' }).value, 'Verificando');
+  assert.equal(caliStatusPresentation({ state: 'erro', message: 'rede' }).value, 'Não verificado');
+  assert.match(caliStatusPresentation({ ...common, mode: 'local' }).label, /Modo local/);
+  const configured = caliStatusPresentation({ ...common, mode: 'provedor', provider: 'teste', model: 'sintetico' });
+  assert.equal(configured.value, 'Configurado');
+  assert.match(configured.label, /teste · sintetico/);
+  assert.match(configured.detail, /não verificadas/);
+  for (const { tab } of partialTabs()) {
+    assert.doesNotMatch(tab.description, /provedor pendente|sem provedor da equipe/i);
+  }
 });
 
 console.log(`\n${passed} verificações de status aprovadas.`);

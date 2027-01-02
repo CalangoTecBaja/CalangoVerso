@@ -426,7 +426,7 @@ export function SubsistemasModule() {
   const q = query.trim().toLowerCase();
   const visible = q
     ? sorted.filter((s) => [s.name, s.description ?? '', subsystemLeadersOf(s, visibleMembers(data.members, currentUser?.id))[0]?.full_name]
-      .some((text) => text.toLowerCase().includes(q)))
+      .some((text) => (text ?? '').toLowerCase().includes(q)))
     : sorted;
 
   const openTasks = data.tasks.filter((t) => t.status !== 'concluido');
@@ -525,16 +525,24 @@ export function SubsistemasModule() {
                   <div className="min-w-0"><dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">Tarefas abertas</dt><dd className="font-display text-2xl font-bold leading-none">{open.length}</dd></div>
                   <div className="min-w-0"><dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">Projetos</dt><dd className="font-display text-2xl font-bold leading-none">{data.projects.filter((p) => p.subsystem_id === s.id).length}</dd></div>
                 </dl>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
-                  role="img" aria-label={`${done} de ${tasks.length} tarefas concluídas`}>
-                  <div className="h-full" style={{
-                    backgroundColor: subsystemColor(s),
-                    width: tasks.length ? `${(done / tasks.length) * 100}%` : '0%',
-                  }} />
-                </div>
-                <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {done}/{tasks.length} concluídas
-                </p>
+                {tasks.length > 0 ? (
+                  <>
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
+                      role="img" aria-label={`${done} de ${tasks.length} tarefas concluídas`}>
+                      <div className="h-full" style={{
+                        backgroundColor: subsystemColor(s),
+                        width: `${(done / tasks.length) * 100}%`,
+                      }} />
+                    </div>
+                    <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      {done}/{tasks.length} concluídas
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Sem tarefas no recorte
+                  </p>
+                )}
                 {(subOverdue > 0 || subBlocked > 0) && (
                   <p className="mt-1.5 flex flex-wrap gap-1.5">
                     {subOverdue > 0 && <Pill tone="red">{subOverdue} em atraso</Pill>}

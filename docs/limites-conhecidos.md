@@ -38,9 +38,12 @@ Honesto e curto: o que limita hoje, sem prometer o que não existe.
   equipe.
 - **62 tarefas do cronograma** ainda não importadas (as ideias do
   cronograma foram incorporadas; as tarefas reais, não).
-- **CalangoGPT**: sem provedor/chave da equipe — modo local identificado
-  é o oficial até decisão de provedor e custo.
-- **Permissões**: 63 hoje (7 cargos); proposta enxuta (~30) documentada, aguardando
+- **CalangoGPT**: provedor Gemini ligado em 2027-01-01 na chave
+  pessoal gratuita de Marcelo, com cota compartilhada pela equipe.
+  Conta institucional com cobrança e dono definitivo seguem decisão
+  pendente; sem provedor configurado, o modo local identificado é
+  o oficial declarado.
+- **Permissões**: 69 hoje (7 cargos); proposta enxuta (~30) documentada, aguardando
   aprovação item a item.
 - **Limpeza de dados de teste restantes** da homologação e **piloto com
   grupo pequeno** em dado real antes da abertura geral.

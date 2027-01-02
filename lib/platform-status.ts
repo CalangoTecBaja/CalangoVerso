@@ -48,10 +48,43 @@ export const PENDING_DECISIONS: { title: string; detail: string }[] = [
   },
   {
     title: 'Permissões enxutas',
-    detail: 'Proposta de reduzir de 62 para cerca de 30, item a item.',
+    detail: 'Proposta de reduzir de 69 para cerca de 30, item a item.',
   },
   {
     title: 'Piloto com grupo pequeno',
     detail: 'Dado real com poucos membros antes da abertura geral.',
   },
 ];
+
+/** Configuração observada, não teste de disponibilidade ou de qualidade. */
+export type CaliStatusState =
+  | { state: 'carregando' }
+  | { state: 'erro'; message: string }
+  | {
+      state: 'ok';
+      mode: 'local' | 'provedor';
+      provider?: string;
+      model?: string;
+      externalSearchConfigured: boolean;
+      embeddingsConfigured: boolean;
+    };
+
+export function caliStatusPresentation(cali: CaliStatusState) {
+  if (cali.state === 'carregando') return {
+    label: 'Verificando…', value: 'Verificando',
+    detail: 'Configuração ainda não consultada.',
+  };
+  if (cali.state === 'erro') return {
+    label: `Não verificado (${cali.message})`, value: 'Não verificado',
+    detail: 'Não foi possível confirmar a configuração; não significa que o provedor esteja desligado.',
+  };
+  if (cali.mode === 'provedor') return {
+    label: `Provedor configurado: ${cali.provider ?? 'provedor'} · ${cali.model ?? 'modelo não informado'}`,
+    value: 'Configurado',
+    detail: 'Chave só no servidor. Disponibilidade e qualidade das respostas não verificadas por esta tela.',
+  };
+  return {
+    label: 'Modo local, sem provedor da equipe', value: 'Modo local',
+    detail: 'Modo local declarado pelo servidor. Provedor é decisão de conta e custo da equipe.',
+  };
+}

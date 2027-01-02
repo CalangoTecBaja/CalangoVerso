@@ -255,7 +255,7 @@ function RadarSubsystemLine({
       </Link>
       {canSeeTasks && (
         <span className="text-xs text-neutral-600 dark:text-neutral-400">
-          {sub.done}/{sub.total} {sub.done === 1 ? 'concluída' : 'concluídas'}
+          {sub.total === 0 ? 'Sem tarefas no recorte' : `${sub.done}/${sub.total} ${sub.done === 1 ? 'concluída' : 'concluídas'}`}
         </span>
       )}
       {canSeeTasks && sub.overdue > 0 && (

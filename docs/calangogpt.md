@@ -180,7 +180,7 @@ escrita de estoque (retirada e devolução seguem na aba Estoque).
 
 ## Modo local e provedor
 
-- **Modo local (atual)**: sem provedor configurado, roda
+- **Modo local**: sem provedor configurado, roda
   identificado como local, com ferramentas determinísticas no
   servidor, memória aprovada citada e custo zero. Se o servidor não
   responder, a resposta local do navegador declara a falha, sem

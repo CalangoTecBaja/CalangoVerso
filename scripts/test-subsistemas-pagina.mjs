@@ -107,4 +107,12 @@ check('interface: oito blocos, cerca declarada e schema continua 0042', () => {
   assert.match(status, /SCHEMA_MIGRATION = '0095'/);
 });
 
+check('busca tolera subsistema sem líder e não inventa progresso', () => {
+  const ui = readFileSync(join(root, 'components/modules/engenharia.tsx'), 'utf8');
+  const card = ui.slice(ui.indexOf('export function SubsistemasModule'), ui.indexOf('export function SubsistemasModule') + 14500);
+  assert.ok(card.includes("(text ?? '').toLowerCase().includes(q)"));
+  assert.ok(card.includes('tasks.length > 0 ? ('));
+  assert.ok(card.includes('Sem tarefas no recorte'));
+});
+
 console.log(`\n${passed} verificações de página de subsistema aprovadas.`);

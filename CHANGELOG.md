@@ -4,6 +4,22 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-02 (Integridade: status honesto e zero sem barra)
+
+- Descrições das abas do CalangoGPT não afirmam mais provedor
+  pendente: a configuração vem do servidor, com consulta, erro,
+  modo local e provedor configurado como estados distintos em
+  `caliStatusPresentation`. Configurado não é selo de saúde, e a
+  classificação funcional das abas não muda. SMTP e backup seguem
+  pendência conhecida declarada, não verificada na tela.
+- Subsistema sem tarefas no recorte mostra texto, sem barra 0/0, no
+  card e no Radar do Início. Busca de subsistema tolera líder
+  indefinido sem quebrar, mantendo conta oculta fora.
+- `docs/migrations.md` registra 0094 e 0095 rodadas por Marcelo em
+  2027-01-01 e ganha a conferência de consistência do ambiente,
+  sem migration nova. Saneamento de dados reais segue proposta
+  para confirmação humana, nada gravado.
+
 ## 2027-01-01 (CI: descoberta automática de suítes e virada de ano)
 
 - `test:pg-temporadas` não depende mais do calendário: os anos do
