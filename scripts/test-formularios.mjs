@@ -40,6 +40,9 @@ async function loadTs(relPath, outName) {
 
 const formularios = await loadTs('lib/formularios.ts', 'formularios.mjs');
 
+const adaptadores = await loadTs('lib/formularios-adaptadores.ts', 'formularios-adaptadores.mjs');
+const campos = await loadTs('lib/documentos-campos.ts', 'documentos-campos.mjs');
+
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
@@ -1680,6 +1683,35 @@ check('P1 a P4: normalize de grupo, linha e demo com janela futura', () => {
   'aguardando', 'própria pessoa vê só o anúncio no demo');
   const fonte = readFileSync(join(root, 'lib/formularios.ts'), 'utf8');
   assert.ok(!fonte.includes('—'), 'sem travessão na biblioteca');
+});
+
+check('Conversões compartilhadas mantêm o contrato de hora e nome', () => {
+  assert.equal(campos.deadlineInputValue(null), '');
+  assert.equal(campos.deadlineInputValue('inválido'), '');
+  assert.equal(campos.deadlineInputValue('2027-01-02T02:59:00Z'), '2027-01-01T23:59');
+  assert.equal(campos.deadlineFromInput('2027-01-01T23:59'), '2027-01-02T02:59:00.000Z');
+  assert.equal(campos.memberDisplay({ display_name: 'Teste', full_name: 'Nome sintético' }), 'Teste');
+  assert.equal(campos.memberDisplay({ full_name: 'Nome sintético' }), 'Nome sintético');
+  assert.equal(campos.memberDisplay(null), 'Pessoa da equipe');
+});
+
+check('Adaptadores preservam a pergunta, anonimato e recortes da seed sintética', () => {
+  const question = q('opcoes', 'escolha_unica', { options: ['A', 'B'], allow_other: true });
+  const actual = adaptadores.qRaw(adaptadores.qView(question, 0));
+  assert.equal(actual.key, question.key);
+  assert.equal(actual.required, true);
+  assert.deepEqual(actual.options, ['A', 'B']);
+  assert.equal(actual.allow_other, true);
+  const seed = formularios.formulariosDemoSeed('eu', ['outra'], new Date('2027-01-01T12:00:00Z'));
+  const view = adaptadores.stateView(seed);
+  const serialized = adaptadores.serializeState(view);
+  const back = adaptadores.stateView(serialized);
+  assert.deepEqual(back.forms.map(f => [f.id, f.anonymous, f.status]),
+    view.forms.map(f => [f.id, f.anonymous, f.status]));
+  assert.deepEqual(back.responses.map(r => [r.id, r.memberId, r.answers]),
+    view.responses.map(r => [r.id, r.memberId, r.answers]));
+  assert.deepEqual(back.groups, view.groups);
+  assert.deepEqual(back.marks, view.marks);
 });
 
 console.log(`test-formularios: ${passed} verificações ok`);

@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-02 (Refatoração: adaptadores e campos compartilhados)
+
+- Adaptadores puros de Formulários (perguntas, modelos, público,
+  respostas, progresso e serialização do estado de demonstração)
+  saíram da tela para `lib/formularios-adaptadores.ts`, movidos sem
+  reescrever: payloads, grupos, janelas, campos anuláveis, marcas,
+  gabaritos e a separação do registro anônimo ficam como estavam.
+  A tela de formulários cai de 11.748 para 10.788 linhas.
+- Nome exibido e conversão de data e hora civil da Bahia, que
+  existiam duplicados em Formulários e Assinaturas, viraram
+  `lib/documentos-campos.ts` com o mesmo contrato, incluindo a
+  tolerância a prazo vazio. Menu de ações e campo de resposta de
+  Assinaturas foram extraídos para
+  `components/modules/assinaturas-campos.tsx` sem mudar tela,
+  validação, upload ou aceite no Gov. A tela de assinaturas cai
+  de 3.738 para 3.591 linhas.
+- Módulos puros e partes registrados em `scripts/modulos-puros.mjs`
+  para as suítes estáticas lerem o conjunto, e duas verificações
+  novas em `test:formularios` travam o contrato das conversões e
+  a ida e volta dos adaptadores na seed sintética. Nenhum contrato
+  de banco, permissão ou tela muda. A continuação da refatoração
+  em recortes menores fica registrada como dívida, sem reescrita.
+
 ## 2027-01-02 (Integridade: status honesto e zero sem barra)
 
 - Descrições das abas do CalangoGPT não afirmam mais provedor

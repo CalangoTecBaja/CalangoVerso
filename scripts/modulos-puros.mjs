@@ -22,7 +22,7 @@ const MODULOS = [
   'birthdays', 'dashboard', 'patrocinios',
   'documento-patrocinador', 'mascote-prefs', 'contexto-tela', 'nav',
   'assinaturas', 'assinaturas-pdf', 'subsistema-secoes', 'acessos-equipe',
-  'conta-oculta', 'formularios', 'publico',
+  'conta-oculta', 'formularios', 'publico', 'documentos-campos', 'formularios-adaptadores',
 ];
 
 export function prepararModulosPuros(root, tmp) {
@@ -44,6 +44,12 @@ export function prepararModulosPuros(root, tmp) {
 // de fonte lê o conjunto (arquivo principal + partes), com a mesma
 // asserção de antes; só o endereço mudou.
 const PARTES = {
+  'components/modules/formularios.tsx': [
+    'components/modules/formularios.tsx', 'lib/formularios-adaptadores.ts', 'lib/documentos-campos.ts',
+  ],
+  'components/modules/assinaturas.tsx': [
+    'components/modules/assinaturas.tsx', 'components/modules/assinaturas-campos.tsx', 'lib/documentos-campos.ts',
+  ],
   'components/modules/shared.tsx': [
     'components/modules/shared.tsx', 'lib/crud-form.ts',
   ],
